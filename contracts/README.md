@@ -623,3 +623,14 @@ schedule-verifier-rotation.ps1
 activate-verifier-rotation.ps1
 rollback-verifier-rotation.ps1
 ```
+
+## Credential-root backfill bounds (#1758)
+
+Credential-root backfill staging is bounded to `MAX_ROOTS_BACKFILL_BATCH`
+(25 roots per call) and a total pending queue capacity of 250 roots.
+Already-indexed roots and duplicates already in the queue are skipped.
+Staging emits the `["credroot", "staged"]` event with the number of
+newly staged roots. Backfill processing remains batch-bounded; when all
+queued roots have been indexed, the queue and cursor are removed. The
+migration continues to recognize the legacy backfill storage key and
+cleans it up when processing completes.
