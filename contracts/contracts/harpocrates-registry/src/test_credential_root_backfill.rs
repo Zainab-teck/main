@@ -1,4 +1,3 @@
-
 #![cfg(test)]
 
 //! Focused regression tests for bounded credential-root backfill (#1758).
@@ -61,7 +60,7 @@ fn test_backfill_staging_deduplicates_roots() {
     staged.push_back(root_b.clone());
     staged.push_back(root_a.clone());
 
-    client.stage_roots_for_backfill(&admin, &staged);
+    client.stage_credential_roots_backfill(&admin, &staged);
 
     let queue = read_queue(&env, &contract_id).unwrap();
 
@@ -77,17 +76,13 @@ fn test_backfill_staging_skips_already_indexed_roots() {
     let indexed_root = b32(&env, 0x31);
     let new_root = b32(&env, 0x32);
 
-    client.add_credential_root(
-        &admin,
-        &indexed_root,
-        &b32(&env, 0xAA),
-    );
+    client.add_credential_root(&admin, &indexed_root, &b32(&env, 0xAA));
 
     let mut staged = SorobanVec::new(&env);
     staged.push_back(indexed_root);
     staged.push_back(new_root.clone());
 
-    client.stage_roots_for_backfill(&admin, &staged);
+    client.stage_credential_roots_backfill(&admin, &staged);
 
     let queue = read_queue(&env, &contract_id).unwrap();
 
@@ -101,7 +96,7 @@ fn test_backfill_staging_rejects_oversized_batch() {
 
     let oversized = roots(&env, 1, MAX_ROOTS_BACKFILL_BATCH + 1);
 
-    let result = client.try_stage_roots_for_backfill(&admin, &oversized);
+    let result = client.try_stage_credential_roots_backfill(&admin, &oversized);
 
     assert!(result.is_err());
     assert!(read_queue(&env, &contract_id).is_none());
@@ -111,15 +106,16 @@ fn test_backfill_staging_rejects_oversized_batch() {
 fn test_backfill_processes_no_more_than_one_batch_per_upgrade() {
     let (env, contract_id, client, admin) = setup_registry();
 
-    let staged = roots(&env, 1, MAX_ROOTS_BACKFILL_BATCH + 1);
-    client.stage_roots_for_backfill(&admin, &staged);
+    // Stage one more root than a batch, over two calls (each call is capped).
+    client.stage_credential_roots_backfill(&admin, &roots(&env, 1, MAX_ROOTS_BACKFILL_BATCH));
+    client.stage_credential_roots_backfill(
+        &admin,
+        &roots(&env, 1 + MAX_ROOTS_BACKFILL_BATCH as u8, 1),
+    );
 
     client.upgrade_storage(&admin);
 
-    assert_eq!(
-        client.get_credential_root_count(),
-        MAX_ROOTS_BACKFILL_BATCH
-    );
+    assert_eq!(client.get_credential_root_count(), MAX_ROOTS_BACKFILL_BATCH);
 
     assert_eq!(
         read_cursor(&env, &contract_id),
@@ -132,7 +128,7 @@ fn test_backfill_removes_queue_and_cursor_when_complete() {
     let (env, contract_id, client, admin) = setup_registry();
 
     let staged = roots(&env, 1, 3);
-    client.stage_roots_for_backfill(&admin, &staged);
+    client.stage_credential_roots_backfill(&admin, &staged);
 
     client.upgrade_storage(&admin);
 
@@ -146,17 +142,13 @@ fn test_backfill_is_idempotent_for_already_indexed_roots() {
     let (env, _contract_id, client, admin) = setup_registry();
 
     let existing_root = b32(&env, 0x51);
-    client.add_credential_root(
-        &admin,
-        &existing_root,
-        &b32(&env, 0xBB),
-    );
+    client.add_credential_root(&admin, &existing_root, &b32(&env, 0xBB));
 
     let mut staged = SorobanVec::new(&env);
     staged.push_back(existing_root);
     staged.push_back(b32(&env, 0x52));
 
-    client.stage_roots_for_backfill(&admin, &staged);
+    client.stage_credential_roots_backfill(&admin, &staged);
     client.upgrade_storage(&admin);
 
     assert_eq!(client.get_credential_root_count(), 2);
