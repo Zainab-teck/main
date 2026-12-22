@@ -3,7 +3,10 @@
 //! Focused regression tests for bounded credential-root backfill (#1758).
 
 use super::*;
-use soroban_sdk::{testutils::Address as _, Address, BytesN, Env};
+use soroban_sdk::{
+    testutils::{Address as _, Events as _},
+    Address, BytesN, Env,
+};
 
 fn b32(env: &Env, value: u8) -> BytesN<32> {
     BytesN::from_array(env, &[value; 32])
@@ -152,4 +155,47 @@ fn test_backfill_is_idempotent_for_already_indexed_roots() {
     client.upgrade_storage(&admin);
 
     assert_eq!(client.get_credential_root_count(), 2);
+}
+
+#[test]
+fn test_backfill_staging_emits_newly_staged_count() {
+    let (env, _contract_id, client, admin) = setup_registry();
+
+    client.stage_credential_roots_backfill(&admin, &roots(&env, 1, 3));
+    // Two of these are already queued, so only one is newly staged.
+    client.stage_credential_roots_backfill(&admin, &roots(&env, 2, 3));
+
+    let all = env.events().all();
+    let event = all
+        .events()
+        .iter()
+        .find(|e| {
+            let topics = event_test_utils::symbol_topics(e);
+            topics.len() == 2 && topics[0] == "credroot" && topics[1] == "staged"
+        })
+        .expect("staged event");
+    let soroban_sdk::xdr::ContractEventBody::V0(body) = &event.body;
+    assert_eq!(body.data, soroban_sdk::xdr::ScVal::U32(1));
+}
+
+#[test]
+fn test_backfill_staging_rejects_queue_beyond_total_capacity() {
+    let (env, _contract_id, client, admin) = setup_registry();
+
+    let batches = MAX_ROOTS_BACKFILL_QUEUE / MAX_ROOTS_BACKFILL_BATCH;
+    for batch in 0..batches {
+        let start = (batch * MAX_ROOTS_BACKFILL_BATCH) as u8;
+        client
+            .stage_credential_roots_backfill(&admin, &roots(&env, start, MAX_ROOTS_BACKFILL_BATCH));
+    }
+
+    let mut extra = SorobanVec::new(&env);
+    let mut bytes = [0u8; 32];
+    bytes[1] = 1; // distinct from every root staged above
+    extra.push_back(BytesN::from_array(&env, &bytes));
+    let result = client.try_stage_credential_roots_backfill(&admin, &extra);
+    assert!(
+        result.is_err(),
+        "queue beyond MAX_ROOTS_BACKFILL_QUEUE must be rejected"
+    );
 }

@@ -729,6 +729,8 @@ pub struct TimelockProposalPage {
 pub const MAX_CREDENTIAL_ROOTS_PAGE: u32 = 25;
 /// Maximum number of credential roots backfilled in a single `upgrade_storage` call (#731).
 pub const MAX_ROOTS_BACKFILL_BATCH: u32 = 25;
+/// Total credential roots that may wait in the backfill queue (#1758).
+pub const MAX_ROOTS_BACKFILL_QUEUE: u32 = 250;
 
 /// An entry in a `CredentialRootPage` (#731).
 #[contracttype]
@@ -3471,7 +3473,7 @@ impl HarpocratesRegistry {
                 continue;
             }
 
-            if queue.len() >= 250 {
+            if queue.len() >= MAX_ROOTS_BACKFILL_QUEUE {
                 panic_with_error!(&env, RegistryError::BatchTooLarge);
             }
 
